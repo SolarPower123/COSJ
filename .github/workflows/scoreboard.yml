@@ -1,0 +1,41 @@
+name: scoreboard-pull
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [AMOS_v1, ASSA_24H_1, MagPy, NOAA_1, SIDC_v2, SPS_1]
+    steps:
+      - name: Download forecasts 2025-2026
+        run: |
+          B=https://iswa.gsfc.nasa.gov/iswa_data_tree/model/solar/flare-scoreboard
+          M=${{ matrix.model }}
+          if [ "$M" = "MagPy" ]; then P="$B/MagPy/"; else P="$B/$M/2025/ $B/$M/2026/"; fi
+          wget -r -np -nH --cut-dirs=4 -e robots=off -nv --tries=3 --wait=0.1 \
+               -R "index.html*" --reject-regex '\?C=' $P || true
+          echo "files: $(find "$M" -type f | wc -l)"
+          tar -czf "sb_$M.tar.gz" "$M"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sb_${{ matrix.model }}
+          path: sb_${{ matrix.model }}.tar.gz
+  release:
+    needs: pull
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create scoreboard out/*.tar.gz --repo "${{ github.repository }}" \
+             --title scoreboard --notes "CCMC flare scoreboard forecasts 2025-2026"
